@@ -438,11 +438,12 @@ def main():
     folder_map = build_month_folder_map(BASE_PATH, YEAR)
 
     # ── Step 3: Collect files per category across all months ─────────────────
-    # Structure: { cat_key: [Path, ...] }
-    category_files  = defaultdict(list)
-    total_missing   = 0
-    missing_details = []
-    months_not_found = set()
+    # Structure: { cat_key: [Path, ...] }  — tracked by resolved path to prevent dups
+    category_files    = defaultdict(list)
+    category_seen     = defaultdict(set)    # cat_key → set of resolved paths already added
+    # Per-category missing: cat_key → set of raw heat strings
+    category_missing  = defaultdict(set)
+    months_not_found  = set()
 
     for month_key in sorted(groups.keys()):
         month_abbr, year = month_key
@@ -452,10 +453,11 @@ def main():
 
         if month_folder is None:
             months_not_found.add(f"{month_abbr} {year}")
+            # Only record unique heat numbers once (use first cat_key as reference)
+            # Missing applies per-category
             for cat_key, heat_list in cat_dict.items():
-                total_missing += len(heat_list)
                 for _, _, raw in heat_list:
-                    missing_details.append(raw)
+                    category_missing[cat_key].add(raw)
             continue
 
         for cat_key, heat_list in cat_dict.items():
@@ -463,18 +465,19 @@ def main():
             report_folder  = month_folder / subfolder_name
 
             if not report_folder.exists():
-                total_missing += len(heat_list)
                 for _, _, raw in heat_list:
-                    missing_details.append(raw)
+                    category_missing[cat_key].add(raw)
                 continue
 
             for prefix, number, raw in heat_list:
                 fp = find_file_for_heat(report_folder, prefix, number)
                 if fp:
-                    category_files[cat_key].append(fp)
+                    resolved = fp.resolve()
+                    if resolved not in category_seen[cat_key]:
+                        category_seen[cat_key].add(resolved)
+                        category_files[cat_key].append(fp)
                 else:
-                    total_missing += 1
-                    missing_details.append(raw)
+                    category_missing[cat_key].add(raw)
 
     # ── Step 4: Produce 3 final merged PDFs ───────────────────────────────────
     total_merged = 0
@@ -490,6 +493,8 @@ def main():
         total_merged += 1
 
     # ── Summary ───────────────────────────────────────────────────────────────
+    total_missing = sum(len(v) for v in category_missing.values())
+
     print(f"\n{'='*60}")
     print(f"Done.")
     print(f"  Merged PDFs created : {total_merged}")
@@ -499,8 +504,9 @@ def main():
         print(f"  Unrecognised heat numbers skipped : {len(skipped_unknown)}")
         print(f"    → {', '.join(skipped_unknown)}")
     print(f"  Missing heat files  : {total_missing}")
-    if missing_details:
-        print(f"    → {', '.join(missing_details)}")
+    for cat_key, missing_set in category_missing.items():
+        if missing_set:
+            print(f"    [{SUBFOLDERS[cat_key]}] → {', '.join(sorted(missing_set))}")
     print(f"  Output folder       : {OUTPUT_PATH}")
     print(f"{'='*60}\n")
 
