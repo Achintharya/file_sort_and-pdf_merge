@@ -5,18 +5,15 @@ Merges heat number report files (PDF/JPG/PNG) from the Bradken scan data directo
 
 HOW TO USE:
 -----------
-1. Edit the HEAT_NUMBERS list below with your heat numbers (one per line as strings).
-2. Adjust BASE_PATH and YEAR if needed.
-3. Run:  python heat_report_merger.py
+Run:  python heat_report_merger.py
+A simple GUI will open. Fill in Year, paths, and heat numbers, then click Merge.
 
 OUTPUT:
 -------
-Three merged PDFs saved to Z:\Quality\VBM\VBM\Bradken\
-Named like:  CHEMISTRY_HYDROGEN_merged.pdf
-             IMPACT_merged.pdf
-             TENSILE_merged.pdf
-
-Each PDF contains all heat number reports across all months for that category.
+Three merged PDFs saved to the selected Output Path:
+    CHEMISTRY_HYDROGEN_merged.pdf
+    IMPACT_merged.pdf
+    TENSILE_merged.pdf
 
 NOTES:
 ------
@@ -26,7 +23,6 @@ NOTES:
 - Month folders are matched flexibly (e.g. JAN-25, JAN 25, JAN-2025, jan-2026, etc.)
 - Files are matched by heat number using both "CA 59" and "CA59" style patterns.
 - Supports .pdf, .jpg, .jpeg, .png files.
-- Pages within each merged PDF follow the order of heat numbers as listed.
 - Requires:  pip install pypdf pillow
 """
 
@@ -36,16 +32,14 @@ import sys
 from pathlib import Path
 
 # ─────────────────────────────────────────────────────────────────────────────
-# CONFIGURATION — Edit these as needed
+# DEFAULTS
 # ─────────────────────────────────────────────────────────────────────────────
 
-YEAR = "25"  # Two-digit year, e.g. "25" for 2025
+DEFAULT_YEAR       = "25"
+DEFAULT_BASE_PATH  = r"Z:\Quality\VBM\VBM\Bradken\SCAN DATA\Heat wise Scan Data"
+DEFAULT_OUTPUT_PATH = r"Z:\Quality\VBM\VBM\Bradken"
 
-BASE_PATH = Path(r"Z:\Quality\VBM\VBM\Bradken\SCAN DATA\Heat wise Scan Data")
-OUTPUT_PATH = Path(r"Z:\Quality\VBM\VBM\Bradken")
-
-# Paste your heat numbers here, one per line (as strings):
-HEAT_NUMBERS = """CA 59
+DEFAULT_HEAT_NUMBERS = """CA 59
 CA 64
 CA 66
 CA 90
@@ -154,40 +148,21 @@ CY 563
 CY 568
 CY 572
 CY 592
-CY 91""".strip().splitlines()
+CY 91"""
 
 # ─────────────────────────────────────────────────────────────────────────────
 # CONSTANTS
 # ─────────────────────────────────────────────────────────────────────────────
 
-# Two series of prefixes both mapping JAN–DEC (CM is not used)
 PREFIX_TO_MONTH = {
-    # First series: CA–CL
-    "CA": ("JAN", 1),
-    "CB": ("FEB", 2),
-    "CC": ("MAR", 3),
-    "CD": ("APR", 4),
-    "CE": ("MAY", 5),
-    "CF": ("JUN", 6),
-    "CG": ("JUL", 7),
-    "CH": ("AUG", 8),
-    "CI": ("SEP", 9),
-    "CJ": ("OCT", 10),
-    "CK": ("NOV", 11),
-    "CL": ("DEC", 12),
-    # Second series: CN–CY (CM not used)
-    "CN": ("JAN", 1),
-    "CO": ("FEB", 2),
-    "CP": ("MAR", 3),
-    "CQ": ("APR", 4),
-    "CR": ("MAY", 5),
-    "CS": ("JUN", 6),
-    "CT": ("JUL", 7),
-    "CU": ("AUG", 8),
-    "CV": ("SEP", 9),
-    "CW": ("OCT", 10),
-    "CX": ("NOV", 11),
-    "CY": ("DEC", 12),
+    "CA": ("JAN", 1),  "CB": ("FEB", 2),  "CC": ("MAR", 3),
+    "CD": ("APR", 4),  "CE": ("MAY", 5),  "CF": ("JUN", 6),
+    "CG": ("JUL", 7),  "CH": ("AUG", 8),  "CI": ("SEP", 9),
+    "CJ": ("OCT", 10), "CK": ("NOV", 11), "CL": ("DEC", 12),
+    "CN": ("JAN", 1),  "CO": ("FEB", 2),  "CP": ("MAR", 3),
+    "CQ": ("APR", 4),  "CR": ("MAY", 5),  "CS": ("JUN", 6),
+    "CT": ("JUL", 7),  "CU": ("AUG", 8),  "CV": ("SEP", 9),
+    "CW": ("OCT", 10), "CX": ("NOV", 11), "CY": ("DEC", 12),
 }
 
 SUBFOLDERS = {
@@ -198,32 +173,21 @@ SUBFOLDERS = {
 
 SUPPORTED_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png"}
 
-# Month abbreviation → full names (for flexible folder matching)
 MONTH_NAMES = {
-    "JAN": ["jan", "january"],
-    "FEB": ["feb", "february"],
-    "MAR": ["mar", "march"],
-    "APR": ["apr", "april"],
-    "MAY": ["may"],
-    "JUN": ["jun", "june"],
-    "JUL": ["jul", "july"],
-    "AUG": ["aug", "august"],
+    "JAN": ["jan", "january"],   "FEB": ["feb", "february"],
+    "MAR": ["mar", "march"],     "APR": ["apr", "april"],
+    "MAY": ["may"],              "JUN": ["jun", "june"],
+    "JUL": ["jul", "july"],      "AUG": ["aug", "august"],
     "SEP": ["sep", "sept", "september"],
-    "OCT": ["oct", "october"],
-    "NOV": ["nov", "november"],
+    "OCT": ["oct", "october"],   "NOV": ["nov", "november"],
     "DEC": ["dec", "december"],
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
-# HELPERS
+# CORE LOGIC
 # ─────────────────────────────────────────────────────────────────────────────
 
 def parse_heat_number(raw: str):
-    """
-    Parse a heat number string like 'CA 59' or 'CA59'.
-    Returns (prefix, number_str) or None if invalid.
-    Both CA-CL and CN-CY series are supported.
-    """
     raw = raw.strip().upper()
     m = re.match(r'^([A-Z]{2})\s*(\d+)$', raw)
     if not m:
@@ -235,78 +199,44 @@ def parse_heat_number(raw: str):
 
 
 def build_month_folder_map(base_path: Path, year: str) -> dict:
-    """
-    Scan base_path and build a mapping:
-        (month_abbr, year) -> actual folder Path
-
-    Handles folder name variations like:
-        JAN 25, JAN-25, JAN_25, jan-25
-        JAN 2025, JAN-2025, JAN_2025
-        JAN-2026, JAN-26, january-25, etc.
-    """
     folder_map = {}
-
     if not base_path.exists():
         return folder_map
 
-    # Build a regex that matches any month variant + separator + 2 or 4 digit year
-    # We'll parse each directory name and try to identify month + year
-    year_2d = year.zfill(2)          # e.g. "25"
-    year_4d = "20" + year_2d         # e.g. "2025"
+    year_2d = year.zfill(2)
+    year_4d = "20" + year_2d
 
-    # Build reverse lookup: all lowercase variants → canonical month abbr
     name_to_abbr = {}
     for abbr, variants in MONTH_NAMES.items():
         for v in variants:
             name_to_abbr[v] = abbr
-        # Also map the abbr itself
         name_to_abbr[abbr.lower()] = abbr
 
     for entry in base_path.iterdir():
         if not entry.is_dir():
             continue
-
-        name = entry.name.strip()
-        name_lower = name.lower()
-
-        # Tokenize: split on spaces, dashes, underscores
-        tokens = re.split(r'[\s\-_]+', name_lower)
-
+        tokens = re.split(r'[\s\-_]+', entry.name.strip().lower())
         if len(tokens) < 2:
             continue
-
-        # Try token[0] as month, token[1] as year
-        month_token = tokens[0]
-        year_token  = tokens[1]
-
+        month_token, year_token = tokens[0], tokens[1]
         if month_token not in name_to_abbr:
             continue
-
-        # Accept 2-digit or 4-digit year that matches
         if year_token not in (year_2d, year_4d):
             continue
-
         month_abbr = name_to_abbr[month_token]
         key = (month_abbr, year)
-        # First match wins; don't overwrite
         if key not in folder_map:
             folder_map[key] = entry
 
     return folder_map
 
 
-def find_file_for_heat(folder: Path, prefix: str, number: str) -> Path | None:
-    """
-    Search `folder` for a file matching the heat number.
-    Tries both 'CA 59' and 'CA59' style names, case-insensitive.
-    Supports .pdf, .jpg, .jpeg, .png
-    """
+def find_file_for_heat(folder: Path, prefix: str, number: str):
     if not folder.exists():
         return None
 
-    # Build candidate patterns (with and without space)
-    candidates_with_space = f"{prefix} {number}".lower()
-    candidates_no_space   = f"{prefix}{number}".lower()
+    cand_space    = f"{prefix} {number}".lower()
+    cand_nospace  = f"{prefix}{number}".lower()
 
     for f in folder.iterdir():
         if not f.is_file():
@@ -314,10 +244,9 @@ def find_file_for_heat(folder: Path, prefix: str, number: str) -> Path | None:
         if f.suffix.lower() not in SUPPORTED_EXTENSIONS:
             continue
         stem = f.stem.lower().strip()
-        if stem == candidates_with_space or stem == candidates_no_space:
+        if stem == cand_space or stem == cand_nospace:
             return f
 
-    # Fallback: regex match (e.g. file might have extra chars)
     pattern = re.compile(
         rf'^{re.escape(prefix)}\s*{re.escape(number)}(\s|_|-|\.)*$',
         re.IGNORECASE
@@ -334,7 +263,6 @@ def find_file_for_heat(folder: Path, prefix: str, number: str) -> Path | None:
 
 
 def image_to_pdf_bytes(image_path: Path) -> bytes:
-    """Convert a JPG/PNG image to PDF bytes using Pillow."""
     from PIL import Image
     import io
     img = Image.open(image_path)
@@ -346,14 +274,10 @@ def image_to_pdf_bytes(image_path: Path) -> bytes:
 
 
 def merge_files_to_pdf(file_paths: list, output_file: Path):
-    """
-    Merge a list of PDF/image files into a single PDF at output_file.
-    """
     from pypdf import PdfWriter
     import io
 
     writer = PdfWriter()
-
     for fp in file_paths:
         ext = fp.suffix.lower()
         if ext == ".pdf":
@@ -379,50 +303,30 @@ def merge_files_to_pdf(file_paths: list, output_file: Path):
         writer.write(f)
 
 
-# ─────────────────────────────────────────────────────────────────────────────
-# MAIN
-# ─────────────────────────────────────────────────────────────────────────────
-
-def main():
-    # Check dependencies
-    try:
-        import pypdf
-    except ImportError:
-        os.system(f"{sys.executable} -m pip install pypdf")
-        import pypdf
-
-    try:
-        from PIL import Image
-    except ImportError:
-        os.system(f"{sys.executable} -m pip install Pillow")
-        from PIL import Image
-
-    # ── Step 1: Parse heat numbers and group by (month_key, category) ────────
+def run_merge(year: str, base_path: Path, output_path: Path,
+              heat_numbers_text: str) -> str:
+    """
+    Core merge logic. Returns a summary string.
+    """
     from collections import defaultdict
 
-    # Structure: { (month_abbr, year): { cat_key: [ (prefix, number, raw) ] } }
-    groups = defaultdict(lambda: defaultdict(list))
+    heat_numbers = [line.strip() for line in heat_numbers_text.splitlines() if line.strip()]
 
+    groups = defaultdict(lambda: defaultdict(list))
     skipped_unknown = []
 
-    for raw in HEAT_NUMBERS:
-        raw = raw.strip()
-        if not raw:
-            continue
-
+    for raw in heat_numbers:
         parsed = parse_heat_number(raw)
         if parsed is None:
             skipped_unknown.append(raw)
             continue
-
         prefix, number = parsed
         month_abbr, _ = PREFIX_TO_MONTH[prefix]
-        month_key = (month_abbr, YEAR)
-
+        month_key = (month_abbr, year)
         for cat_key in SUBFOLDERS:
             groups[month_key][cat_key].append((prefix, number, raw))
 
-    # Deduplicate (prefix, number) per group while preserving order
+    # Deduplicate
     for month_key in groups:
         for cat_key in groups[month_key]:
             seen = set()
@@ -434,27 +338,20 @@ def main():
                     deduped.append(item)
             groups[month_key][cat_key] = deduped
 
-    # ── Step 2: Build flexible month-folder map ───────────────────────────────
-    folder_map = build_month_folder_map(BASE_PATH, YEAR)
+    folder_map = build_month_folder_map(base_path, year)
 
-    # ── Step 3: Collect files per category across all months ─────────────────
-    # Structure: { cat_key: [Path, ...] }  — tracked by resolved path to prevent dups
-    category_files    = defaultdict(list)
-    category_seen     = defaultdict(set)    # cat_key → set of resolved paths already added
-    # Per-category missing: cat_key → set of raw heat strings
-    category_missing  = defaultdict(set)
-    months_not_found  = set()
+    category_files   = defaultdict(list)
+    category_seen    = defaultdict(set)
+    category_missing = defaultdict(set)
+    months_not_found = set()
 
     for month_key in sorted(groups.keys()):
-        month_abbr, year = month_key
+        month_abbr, yr = month_key
         cat_dict = groups[month_key]
-
         month_folder = folder_map.get(month_key)
 
         if month_folder is None:
-            months_not_found.add(f"{month_abbr} {year}")
-            # Only record unique heat numbers once (use first cat_key as reference)
-            # Missing applies per-category
+            months_not_found.add(f"{month_abbr} {yr}")
             for cat_key, heat_list in cat_dict.items():
                 for _, _, raw in heat_list:
                     category_missing[cat_key].add(raw)
@@ -479,37 +376,151 @@ def main():
                 else:
                     category_missing[cat_key].add(raw)
 
-    # ── Step 4: Produce 3 final merged PDFs ───────────────────────────────────
     total_merged = 0
-
-    for cat_key, subfolder_name in SUBFOLDERS.items():
+    for cat_key in SUBFOLDERS:
         files = category_files.get(cat_key, [])
         if not files:
             continue
-
-        out_filename = f"{cat_key}_merged.pdf"
-        out_path = OUTPUT_PATH / out_filename
+        out_path = output_path / f"{cat_key}_merged.pdf"
         merge_files_to_pdf(files, out_path)
         total_merged += 1
 
-    # ── Summary ───────────────────────────────────────────────────────────────
     total_missing = sum(len(v) for v in category_missing.values())
 
-    print(f"\n{'='*60}")
-    print(f"Done.")
-    print(f"  Merged PDFs created : {total_merged}")
+    lines = []
+    lines.append(f"Done.")
+    lines.append(f"  Merged PDFs created : {total_merged}")
     if months_not_found:
-        print(f"  Month folders not found : {', '.join(sorted(months_not_found))}")
+        lines.append(f"  Month folders not found : {', '.join(sorted(months_not_found))}")
     if skipped_unknown:
-        print(f"  Unrecognised heat numbers skipped : {len(skipped_unknown)}")
-        print(f"    → {', '.join(skipped_unknown)}")
-    print(f"  Missing heat files  : {total_missing}")
+        lines.append(f"  Unrecognised heat numbers skipped : {len(skipped_unknown)}")
+        lines.append(f"    → {', '.join(skipped_unknown)}")
+    lines.append(f"  Missing heat files  : {total_missing}")
     for cat_key, missing_set in category_missing.items():
         if missing_set:
-            print(f"    [{SUBFOLDERS[cat_key]}] → {', '.join(sorted(missing_set))}")
-    print(f"  Output folder       : {OUTPUT_PATH}")
-    print(f"{'='*60}\n")
+            lines.append(f"    [{SUBFOLDERS[cat_key]}] → {', '.join(sorted(missing_set))}")
+    lines.append(f"  Output folder       : {output_path}")
+    return "\n".join(lines)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# GUI
+# ─────────────────────────────────────────────────────────────────────────────
+
+def launch_gui():
+    import tkinter as tk
+    from tkinter import filedialog, messagebox, scrolledtext
+
+    root = tk.Tk()
+    root.title("Heat Report Merger")
+    root.resizable(True, True)
+
+    PAD = 8
+    ENTRY_W = 55
+
+    # ── Helper: labeled row ──────────────────────────────────────────────────
+    def labeled_entry(parent, label_text, default_val, row):
+        tk.Label(parent, text=label_text, anchor="w").grid(
+            row=row, column=0, sticky="w", padx=PAD, pady=(PAD, 2))
+        var = tk.StringVar(value=default_val)
+        entry = tk.Entry(parent, textvariable=var, width=ENTRY_W)
+        entry.grid(row=row, column=1, sticky="ew", padx=(0, 4), pady=(PAD, 2))
+        return var, entry
+
+    def browse_folder(var):
+        path = filedialog.askdirectory(initialdir=var.get() or "/")
+        if path:
+            var.set(path)
+
+    # ── Layout ───────────────────────────────────────────────────────────────
+    root.columnconfigure(0, weight=0)
+    root.columnconfigure(1, weight=1)
+    root.columnconfigure(2, weight=0)
+
+    # Year
+    year_var, _ = labeled_entry(root, "Year (2-digit):", DEFAULT_YEAR, row=0)
+
+    # Base path
+    base_var, _ = labeled_entry(root, "Scan Data Path:", DEFAULT_BASE_PATH, row=1)
+    tk.Button(root, text="Browse…", command=lambda: browse_folder(base_var)).grid(
+        row=1, column=2, padx=(0, PAD), pady=(PAD, 2))
+
+    # Output path
+    out_var, _ = labeled_entry(root, "Output Path:", DEFAULT_OUTPUT_PATH, row=2)
+    tk.Button(root, text="Browse…", command=lambda: browse_folder(out_var)).grid(
+        row=2, column=2, padx=(0, PAD), pady=(PAD, 2))
+
+    # Heat numbers label
+    tk.Label(root, text="Heat Numbers (one per line):", anchor="w").grid(
+        row=3, column=0, columnspan=3, sticky="w", padx=PAD, pady=(PAD, 0))
+
+    # Heat numbers text area
+    heat_text = scrolledtext.ScrolledText(root, width=70, height=18, font=("Courier", 10))
+    heat_text.grid(row=4, column=0, columnspan=3, sticky="nsew", padx=PAD, pady=(2, PAD))
+    heat_text.insert("1.0", DEFAULT_HEAT_NUMBERS.strip())
+    root.rowconfigure(4, weight=1)
+
+    # Merge button
+    def on_merge():
+        year       = year_var.get().strip()
+        base_path  = Path(base_var.get().strip())
+        output_path = Path(out_var.get().strip())
+        heat_text_val = heat_text.get("1.0", "end")
+
+        if not year:
+            messagebox.showerror("Error", "Year cannot be empty.")
+            return
+
+        merge_btn.config(state="disabled", text="Merging…")
+        root.update_idletasks()
+
+        try:
+            summary = run_merge(year, base_path, output_path, heat_text_val)
+        except Exception as exc:
+            summary = f"ERROR: {exc}"
+
+        status_text.config(state="normal")
+        status_text.delete("1.0", "end")
+        status_text.insert("1.0", summary)
+        status_text.config(state="disabled")
+        merge_btn.config(state="normal", text="Merge Reports")
+
+    merge_btn = tk.Button(
+        root, text="Merge Reports", command=on_merge,
+        bg="#2563eb", fg="white", font=("Segoe UI", 11, "bold"),
+        relief="flat", padx=16, pady=6, cursor="hand2"
+    )
+    merge_btn.grid(row=5, column=0, columnspan=3, pady=(0, PAD))
+
+    # Status area
+    tk.Label(root, text="Status:", anchor="w").grid(
+        row=6, column=0, columnspan=3, sticky="w", padx=PAD)
+    status_text = scrolledtext.ScrolledText(
+        root, width=70, height=8, font=("Courier", 9), state="disabled",
+        bg="#f0f0f0"
+    )
+    status_text.grid(row=7, column=0, columnspan=3, sticky="nsew",
+                     padx=PAD, pady=(2, PAD))
+    root.rowconfigure(7, weight=0)
+
+    root.mainloop()
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ENTRY POINT
+# ─────────────────────────────────────────────────────────────────────────────
+
+def ensure_deps():
+    try:
+        import pypdf
+    except ImportError:
+        os.system(f"{sys.executable} -m pip install pypdf")
+    try:
+        from PIL import Image
+    except ImportError:
+        os.system(f"{sys.executable} -m pip install Pillow")
 
 
 if __name__ == "__main__":
-    main()
+    ensure_deps()
+    launch_gui()
